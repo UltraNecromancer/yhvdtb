@@ -1,0 +1,222 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { tradesApi } from '../api';
+import useModalFocus from './useModalFocus';
+
+export default function AddTradeModal({ accounts, defaultAccountId, onClose, onSaved }) {
+  const [form, setForm] = useState({
+    account_id: defaultAccountId || (accounts[0]?.id || ''),
+    date: new Date().toISOString().slice(0, 10),
+    time: '',
+    ticker: '',
+    instrument_type: 'STOCK',
+    side: 'LONG',
+    entry_price: '',
+    exit_price: '',
+    quantity: 1,
+    multiplier: 1,
+    quote_currency: 'USD',
+    quote_to_usd_rate: 1,
+    commissions: 0,
+    strategy: '',
+    stop_loss: '',
+    risk_per_trade: '',
+    notes: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const update = (field, value) => setForm(p => ({ ...p, [field]: value }));
+  const dialogRef = useModalFocus(onClose);
+
+  const previewPnl = () => {
+    const entry = parseFloat(form.entry_price);
+    const exit = parseFloat(form.exit_price);
+    const qty = Number(form.quantity);
+    const comm = parseFloat(form.commissions) || 0;
+    if (!entry || !exit || !qty) return null;
+    const factor = Number(form.multiplier) * Number(form.quote_to_usd_rate);
+    if (!(factor > 0)) return null;
+    const gross = (form.side === 'LONG' ? exit - entry : entry - exit) * qty * factor;
+    return (gross - comm).toFixed(2);
+  };
+
+  const pnl = previewPnl();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.account_id) { setError('Please select an account.'); return; }
+    if (!form.ticker.trim()) { setError('Ticker is required.'); return; }
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        ...form,
+        ticker: form.ticker.toUpperCase(),
+        quantity: Number(form.quantity),
+        multiplier: Number(form.multiplier),
+        quote_currency: form.quote_currency.toUpperCase(),
+        quote_to_usd_rate: Number(form.quote_to_usd_rate),
+        commissions: parseFloat(form.commissions) || 0,
+        entry_price: parseFloat(form.entry_price),
+        exit_price: form.exit_price ? parseFloat(form.exit_price) : null,
+        stop_loss: form.stop_loss ? parseFloat(form.stop_loss) : null,
+        account_id: parseInt(form.account_id),
+      };
+      await tradesApi.create(payload);
+      onSaved();
+    } catch (err) {
+      setError(typeof err.response?.data?.detail === 'string' ? err.response.data.detail : err.response?.data?.error || err.message);
+      setSaving(false);
+    }
+  };
+
+  const fieldStyle = { width: '100%', marginBottom: 0 };
+
+  return (
+    <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="add-trade-title" ref={dialogRef} tabIndex={-1}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+          <h2 id="add-trade-title" className="section-title">Add Trade</h2>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+
+            <div>
+              <label className="field-label" htmlFor="at-account">Account</label>
+              <select id="at-account" style={fieldStyle} value={form.account_id} onChange={e => update('account_id', e.target.value)} required>
+                <option value="">Select account...</option>
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-ticker">Ticker</label>
+              <input id="at-ticker" style={fieldStyle} placeholder={form.instrument_type === 'CRYPTO' ? 'BTCUSD' : form.instrument_type === 'FOREX' ? 'EURUSD' : form.instrument_type === 'GOLD' ? 'XAUUSD' : 'AAPL'} value={form.ticker} onChange={e => update('ticker', e.target.value)} required />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-date">Date</label>
+              <input id="at-date" type="date" style={fieldStyle} value={form.date} onChange={e => update('date', e.target.value)} required />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-time">Time (optional)</label>
+              <input id="at-time" type="time" style={fieldStyle} value={form.time} onChange={e => update('time', e.target.value)} />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-type">Instrument Type</label>
+              <select id="at-type" style={fieldStyle} value={form.instrument_type} onChange={e => setForm(p => ({ ...p, instrument_type: e.target.value, multiplier: e.target.value === 'OPTION' ? 100 : e.target.value === 'FUTURE' ? '' : 1 }))}>
+                <option value="STOCK">Stock</option>
+                <option value="OPTION">Option</option>
+                <option value="FUTURE">Future</option>
+                <option value="CRYPTO">Crypto</option>
+                <option value="FOREX">Forex</option>
+                <option value="GOLD">Gold</option>
+              </select>
+            </div>
+
+            <div>
+              <span className="field-label" id="at-side-label">Side</span>
+              <div className="seg" role="group" aria-labelledby="at-side-label" style={{ display: 'flex' }}>
+                {['LONG', 'SHORT'].map(s => (
+                  <button
+                    key={s} type="button"
+                    className="seg-btn"
+                    aria-pressed={form.side === s}
+                    style={{ flex: 1 }}
+                    onClick={() => update('side', s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-entry">Entry Price</label>
+              <input id="at-entry" type="number" step="any" style={fieldStyle} placeholder="0.00" value={form.entry_price} onChange={e => update('entry_price', e.target.value)} required />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-exit">Exit Price</label>
+              <input id="at-exit" type="number" step="any" style={fieldStyle} placeholder="0.00 (optional)" value={form.exit_price} onChange={e => update('exit_price', e.target.value)} />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-qty">Quantity{Number(form.multiplier) > 1 ? ' (contracts / lots)' : form.instrument_type === 'GOLD' ? ' (oz)' : form.instrument_type === 'CRYPTO' ? ' (coins / units)' : form.instrument_type === 'FOREX' ? ' (base units)' : ''}</label>
+              <input id="at-qty" type="number" min="0.000000000001" step="any" required style={fieldStyle} value={form.quantity} onChange={e => update('quantity', e.target.value)} />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-multiplier">{form.instrument_type === 'FUTURE' ? 'Point value per contract' : 'Units per quantity / contract'}</label>
+              <input id="at-multiplier" type="number" min="0.000000000001" step="any" required style={fieldStyle} value={form.multiplier} onChange={e => update('multiplier', e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="at-currency">Price quote currency</label>
+              <input id="at-currency" required style={fieldStyle} value={form.quote_currency} onChange={e => setForm(p => ({ ...p, quote_currency: e.target.value.toUpperCase(), quote_to_usd_rate: e.target.value.toUpperCase() === 'USD' ? 1 : '' }))} />
+            </div>
+            {form.quote_currency !== 'USD' && <div>
+              <label className="field-label" htmlFor="at-conversion">USD per 1 {form.quote_currency || 'quote currency'}</label>
+              <input id="at-conversion" type="number" min="0.000000000001" step="any" required style={fieldStyle} value={form.quote_to_usd_rate} onChange={e => update('quote_to_usd_rate', e.target.value)} />
+            </div>}
+            <p className="text-muted" style={{ gridColumn: '1 / -1', fontSize: 12, margin: 0 }}>
+              Use contract size 1 for coins, base currency units, or ounces. For broker lots, enter your broker's units per lot.
+              {' '}{form.quantity || 0} × {form.multiplier || 0} = {Number(form.quantity || 0) * Number(form.multiplier || 0)} units.
+              {' '}P&amp;L and commissions are in USD; non-USD quotes use the conversion rate you enter.
+            </p>
+
+            <div>
+              <label className="field-label" htmlFor="at-comm">Commissions ($)</label>
+              <input id="at-comm" type="number" step="any" min="0" style={fieldStyle} value={form.commissions} onChange={e => update('commissions', e.target.value)} />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-stop">Stop Loss</label>
+              <input id="at-stop" type="number" step="any" style={fieldStyle} placeholder="Price level" value={form.stop_loss} onChange={e => update('stop_loss', e.target.value)} />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="at-strategy">Strategy</label>
+              <input id="at-strategy" style={fieldStyle} placeholder="VWAP Support..." value={form.strategy} onChange={e => update('strategy', e.target.value)} />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            <label className="field-label" htmlFor="at-notes">Notes</label>
+            <textarea
+              id="at-notes"
+              rows={3}
+              style={{ width: '100%', resize: 'vertical' }}
+              placeholder="Trade notes..."
+              value={form.notes}
+              onChange={e => update('notes', e.target.value)}
+            />
+          </div>
+
+          {pnl != null && (
+            <div className={`notice ${Number(pnl) >= 0 ? 'pos' : 'neg'}`} style={{ marginTop: 14 }} aria-live="polite">
+              Estimated Net P&L: <strong className={`num ${Number(pnl) >= 0 ? 'pos' : 'neg'}`}>
+                {Number(pnl) >= 0 ? '+' : '-'}${Math.abs(Number(pnl)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </strong>
+            </div>
+          )}
+
+          {error && (
+            <div className="notice neg" role="alert" style={{ marginTop: 12 }}>{error}</div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Trade'}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

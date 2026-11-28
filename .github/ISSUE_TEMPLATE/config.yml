@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Original project walkthrough
+    url: https://www.youtube.com/watch?v=LTR4HOfS_hc
+    about: A full tour, and an install from an empty folder.
