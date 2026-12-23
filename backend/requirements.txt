@@ -5,7 +5,7 @@ python-multipart==0.0.32
 aiofiles==24.1.0
 httpx==0.28.1
 python-dotenv==1.2.3
-Pillow==12.3.0
+Pillow==13.0.0
 pillow-heif==1.8.0
 PyJWT[crypto]>=2.10,<3
 filelock>=3.16,<4
